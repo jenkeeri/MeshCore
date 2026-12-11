@@ -19,6 +19,9 @@
 #ifdef PIN_VIBRATION
   #include <helpers/ui/GenericVibration.h>
 #endif
+#ifdef HAS_DRV2605
+  #include <helpers/ui/DRV2605Vibration.h>
+#endif
 
 #include <helpers/ui/AbstractUITask.h>
 #include <helpers/CompanionNodePrefs.h>
@@ -57,6 +60,12 @@ class UITask : public AbstractUITask {
 #endif
 #ifdef PIN_VIBRATION
   GenericVibration vibration;
+#endif
+#ifdef HAS_DRV2605
+  DRV2605Vibration vibration;
+#endif
+#ifdef TECHO_PLUS
+  bool _alert_module = false;   // DRV2605 + buzzer back module detected at boot
 #endif
   unsigned long _next_refresh, _auto_off;
   NodePrefs* _node_prefs;

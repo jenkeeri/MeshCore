@@ -3,6 +3,7 @@
 #include "target.h"
 #include <time.h>
 #include <RTClib.h>
+#include <Wire.h>
 #ifdef ENABLE_WIFI_INTERFACE
   #include <WiFi.h>
 #endif
@@ -887,14 +888,33 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
     _display->turnOn(_node_prefs->ui_max_partial);
   }
 
-#ifdef PIN_BUZZER
+#ifdef TECHO_PLUS
+  // The T-Echo Plus back module is either DRV2605 haptic + buzzer, or BHI260 + PDM mic.
+  // Only drive the buzzer/haptic pins if the DRV2605 answers on I2C (same test LilyGo's factory firmware uses).
+  Wire.beginTransmission(0x5A);
+  _alert_module = (Wire.endTransmission() == 0);
+#endif
+
+#if defined(PIN_BUZZER) && !defined(TECHO_PLUS)
   buzzer.begin();
   buzzer.quiet(_node_prefs->buzzer_quiet);
   buzzer.startup();
+#elif defined(PIN_BUZZER)
+  if (_alert_module) {
+    buzzer.begin();
+    buzzer.quiet(_node_prefs->buzzer_quiet);
+    buzzer.startup();
+  }
 #endif
 
 #ifdef PIN_VIBRATION
   vibration.begin();
+#endif
+#ifdef HAS_DRV2605
+  if (_alert_module) {
+    vibration.begin();
+    vibration.quiet(_node_prefs->vibe_quiet);
+  }
 #endif
 
   ui_started_at = millis();
@@ -913,6 +933,9 @@ void UITask::showAlert(const char* text, int duration_millis) {
 
 void UITask::notify(UIEventType t) {
 #if defined(PIN_BUZZER)
+#ifdef TECHO_PLUS
+if (_alert_module)
+#endif
 switch(t){
   case UIEventType::contactMessage:
     // gemini's pick
@@ -935,6 +958,13 @@ switch(t){
 #ifdef PIN_VIBRATION
   // Trigger vibration for all UI events except none
   if (t != UIEventType::none) {
+    vibration.trigger();
+  }
+#endif
+#ifdef HAS_DRV2605
+  // Haptic only for messages; skip the short ack blips
+  if (_alert_module && (t == UIEventType::contactMessage || t == UIEventType::channelMessage
+                        || t == UIEventType::roomMessage || t == UIEventType::newContactMessage)) {
     vibration.trigger();
   }
 #endif
@@ -1212,6 +1242,9 @@ void UITask::loop() {
   userLedHandler();
 
 #ifdef PIN_BUZZER
+#ifdef TECHO_PLUS
+  if (_alert_module)   // without the DRV2605/buzzer module the buzzer pin must stay untouched (stays quiet)
+#endif
   if (buzzer.isQuiet() != (bool)_node_prefs->buzzer_quiet) buzzer.quiet(_node_prefs->buzzer_quiet);
   if (buzzer.isPlaying())  buzzer.loop();
 #endif
@@ -1262,6 +1295,9 @@ void UITask::loop() {
 
 #ifdef PIN_VIBRATION
   vibration.loop();
+#endif
+#ifdef HAS_DRV2605
+  if (_alert_module) vibration.loop();
 #endif
 
 #ifdef AUTO_SHUTDOWN_MILLIVOLTS
@@ -1392,6 +1428,23 @@ void UITask::triggerGPS() {
 }
 
 void UITask::toggleBuzzer() {
+  #if defined(TECHO_PLUS) && defined(HAS_DRV2605) && defined(PIN_BUZZER)
+    // Alert mode cycle: sound+vibe -> vibe only -> silent -> sound+vibe
+    if (!_alert_module) return;
+    int mode = (buzzer.isQuiet() ? 2 : 0) | (_node_prefs->vibe_quiet ? 1 : 0);
+    // mode bits: 2 = sound off, 1 = vibe off
+    mode = (mode == 0) ? 2 : (mode == 2) ? 3 : 0;
+    buzzer.quiet(mode & 2);
+    _node_prefs->buzzer_quiet = (mode & 2) ? 1 : 0;
+    _node_prefs->vibe_quiet = (mode & 1) ? 1 : 0;
+    vibration.quiet(_node_prefs->vibe_quiet);
+    the_mesh->savePrefs();
+    if (!(mode & 2)) notify(UIEventType::ack);
+    if (!(mode & 1)) vibration.trigger(true);
+    showAlert(mode == 0 ? "Alerts: SOUND+VIBE" : mode == 2 ? "Alerts: VIBE ONLY" : "Alerts: OFF", 1000);
+    _next_refresh = 0;
+    return;
+  #endif
     // Toggle buzzer quiet mode
   #ifdef PIN_BUZZER
     if (buzzer.isQuiet()) {
