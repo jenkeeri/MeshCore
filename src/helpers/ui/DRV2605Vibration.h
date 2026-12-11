@@ -34,6 +34,9 @@ private:
   bool _ready = false;
   bool _quiet = false;
   unsigned long _last_trigger = 0;
+#ifdef DRV2605_STANDBY
+  unsigned long _standby_at = 0;   // when to put the chip back in standby after an effect
+#endif
 };
 
 #endif // ifdef HAS_DRV2605

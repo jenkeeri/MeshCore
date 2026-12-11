@@ -23,7 +23,12 @@ uint16_t TechoBoard::getBattMilliVolts() {
   delay(10);
 
   // ADC range is 0..3000mV and resolution is 12-bit (0..4095)
-  adcvalue = analogRead(PIN_VBAT_READ);
+  // Average 8 samples: a single read is noisy and a TX/BLE current sag could otherwise trip auto-shutdown.
+  analogRead(PIN_VBAT_READ);   // discard first sample after reference change
+  for (int i = 0; i < 8; i++) {
+    adcvalue += analogRead(PIN_VBAT_READ);
+  }
+  adcvalue /= 8;
   // Convert the raw value to compensated mv, taking the resistor-
   // divider into account (providing the actual LIPO voltage)
   return (uint16_t)((float)adcvalue * REAL_VBAT_MV_PER_LSB);

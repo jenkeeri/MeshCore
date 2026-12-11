@@ -171,7 +171,22 @@ class HomeScreen : public UIScreen {
 #endif
     const int minMilliVolts = BATT_MIN_MILLIVOLTS;
     const int maxMilliVolts = BATT_MAX_MILLIVOLTS;
+#ifdef BATT_LIPO_CURVE
+    // Typical single-cell LiPo open-circuit curve (piecewise linear). Much closer to reality than a
+    // straight 3.0-4.2V ramp, which overstates charge below ~3.9V. Approximate: loaded voltage reads lower.
+    static const uint16_t lipo_mv[]  = {3300, 3500, 3600, 3700, 3800, 3900, 4000, 4100, 4200};
+    static const uint8_t  lipo_pct[] = {   0,    5,   12,   25,   45,   62,   78,   92,  100};
+    int batteryPercentage;
+    if (batteryMilliVolts <= lipo_mv[0]) batteryPercentage = 0;
+    else if (batteryMilliVolts >= lipo_mv[8]) batteryPercentage = 100;
+    else {
+      int i = 0;
+      while (batteryMilliVolts > lipo_mv[i + 1]) i++;
+      batteryPercentage = lipo_pct[i] + ((int)(batteryMilliVolts - lipo_mv[i]) * (lipo_pct[i + 1] - lipo_pct[i])) / (lipo_mv[i + 1] - lipo_mv[i]);
+    }
+#else
     int batteryPercentage = ((batteryMilliVolts - minMilliVolts) * 100) / (maxMilliVolts - minMilliVolts);
+#endif
     if (batteryPercentage < 0) batteryPercentage = 0; // Clamp to 0%
     if (batteryPercentage > 100) batteryPercentage = 100; // Clamp to 100%
 
